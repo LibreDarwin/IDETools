@@ -38,6 +38,11 @@
 
 #include "xcodebuildLoader.h"
 
+#if USE_FRAMEWORKS
+#import <Foundation/Foundation.h>
+#import "DVTEnvironmentSnapshot.h"
+#endif
+
 #define LOADER_ASAN_SUFFIX       "_asan"
 #define LOADER_IMAGE_SUFFIX_ENV  "DYLD_IMAGE_SUFFIX"
 #define LOADER_INSERT_ENV        "DYLD_INSERT_LIBRARIES"
@@ -72,14 +77,20 @@ const unsigned char xcodebuildLoaderVersionString[] =
 /**
  * @func env_set -- truthiness of an environment variable
  * @arg name - variable name
- * @return true when the variable is present and not empty or "0"
+ * @return true when the variable is present and truthy
  *
- * Stands in for DVTEnvironmentSnapshotBool, which treats any value other than
- * an explicit false as set.
+ * With USE_FRAMEWORKS the answer comes from DVTEnvironmentSnapshotBool, the
+ * same cached-snapshot query Apple's loader makes.  The C build keeps the
+ * getenv equivalent so the loader still works outside a Developer directory.
  */
 static Boolean
 env_set(const char *name)
 {
+#if USE_FRAMEWORKS
+        NSString *key = [NSString stringWithUTF8String:name];
+
+        return DVTEnvironmentSnapshotBool(key) ? true : false;
+#else
         const char *v = getenv(name);
 
         if (v == NULL || *v == '\0')
@@ -88,6 +99,59 @@ env_set(const char *name)
                 return false;
 
         return true;
+#endif
+}
+
+/**
+ * @func env_string -- copy an environment variable into a caller's buffer
+ * @arg name - variable name
+ * @param out - receives the value
+ * @param size - size of @a out
+ * @return @a out when set, NULL otherwise
+ *
+ * The framework build reads the cached snapshot; the C build uses getenv.
+ */
+static const char *
+env_string(const char *name, char *out, size_t size)
+{
+#if USE_FRAMEWORKS
+        NSString *key = [NSString stringWithUTF8String:name];
+        NSString *value = DVTEnvironmentSnapshotString(key);
+
+        if (value == NULL ||
+            !CFStringGetCString((__bridge CFStringRef)value, out,
+                                (CFIndex)size, kCFStringEncodingUTF8))
+                return NULL;
+        return out;
+#else
+        const char *value = getenv(name);
+
+        if (value == NULL || strlen(value) + 1 > size)
+                return NULL;
+        strcpy(out, value);
+        return out;
+#endif
+}
+
+/**
+ * @func env_set_value -- set an environment variable
+ * @arg name - variable name
+ * @arg value - new value
+ * @return 0 on success, -1 on failure
+ *
+ * The framework build calls DVTSetEnvironmentVariable so the cached snapshot
+ * and the live environment change together, matching Apple's loader.
+ */
+static int
+env_set_value(const char *name, const char *value)
+{
+#if USE_FRAMEWORKS
+        DVTSetEnvironmentVariable([NSString stringWithUTF8String:name],
+                                  [NSString stringWithUTF8String:value]);
+        return 0;
+#else
+        return setenv(name, value, 1);
+#endif
 }
 
 /**
@@ -507,6 +571,7 @@ LoadAddressSanitizerLibrariesIfPresentAndRelaunch(Boolean force,
         char executablePath[PATH_MAX];
         char runtime[PATH_MAX];
         char name[256];
+        char suffixBuf[256];
         uint32_t size = sizeof(executablePath);
         const char *suffix;
         char **argv;
@@ -520,7 +585,7 @@ LoadAddressSanitizerLibrariesIfPresentAndRelaunch(Boolean force,
                     kCFStringEncodingUTF8))
                 strcpy(name, "xcodebuild");
 
-        suffix = getenv(LOADER_IMAGE_SUFFIX_ENV);
+        suffix = env_string(LOADER_IMAGE_SUFFIX_ENV, suffixBuf, sizeof(suffixBuf));
         if (suffix != NULL && strcmp(suffix, LOADER_ASAN_SUFFIX) == 0) {
                 LOADER_LOG("Skipping ASan relaunch because %s is already set to '%s'",
                     LOADER_IMAGE_SUFFIX_ENV, LOADER_ASAN_SUFFIX);
@@ -558,13 +623,13 @@ LoadAddressSanitizerLibrariesIfPresentAndRelaunch(Boolean force,
                 return;
         }
 
-        if (setenv(LOADER_IMAGE_SUFFIX_ENV, LOADER_ASAN_SUFFIX, 1) != 0) {
+        if (env_set_value(LOADER_IMAGE_SUFFIX_ENV, LOADER_ASAN_SUFFIX) != 0) {
                 LOADER_LOG("Failed to set %s, errno=%d",
                     LOADER_IMAGE_SUFFIX_ENV, errno);
                 return;
         }
 
-        if (setenv(LOADER_INSERT_ENV, runtime, 1) != 0) {
+        if (env_set_value(LOADER_INSERT_ENV, runtime) != 0) {
                 LOADER_LOG("-> Not setting %s because ASan dylib does not exist "
                     "at path: %s", LOADER_INSERT_ENV, runtime);
         } else {

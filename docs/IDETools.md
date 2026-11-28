@@ -83,6 +83,14 @@ predictable — a dylib cannot recover its host's argv, and `MacOSX.Internal.sdk
 declares `@interface NSString` with none of its methods — are the reason it is C
 and not Objective-C, and neither is visible in the disassembly.
 
+By default the loader still uses its own C substitutes. `make USE_FRAMEWORKS=1`
+builds it as Objective-C against the same DVT/Xcode3 APIs, with
+`FRAMEWORKS=libre` (the default) resolving to the sibling `DVTFrameworks` and
+`Xcode3Core` builds and `FRAMEWORKS=apple` resolving to Apple's frameworks.
+The environment snapshot and mutation calls then come from DVTFoundation; the
+remaining Apple-only entry points still use the C substitutes until their
+implementations move into the sibling repos.
+
 ```sh
 otool -D    /Applications/Xcode.app/Contents/Frameworks/libxcodebuildLoader.dylib
 nm -a       /Applications/Xcode.app/Contents/Frameworks/libxcodebuildLoader.dylib

@@ -62,6 +62,49 @@ STAGEDIR = $(DESTDIR)$(PREFIX)
 CONTENTS_DIR     ?= $(PREFIX)/..
 STAGED_CONTENTS  = $(DESTDIR)$(CONTENTS_DIR)
 
+# IDETools can fill its loader's DVT/Xcode3 entry points either from the
+# sibling open-source frameworks or from Apple's frameworks.  USE_FRAMEWORKS
+# selects the C substitutes (0) or the frameworks (1); FRAMEWORKS selects
+# which dylibs -framework resolves to.  Both choices are plain variables so
+# they work under GNU make and bmake without conditionals or $(shell).
+USE_FRAMEWORKS ?= 0
+FRAMEWORKS     ?= libre
+
+FRAMEWORK_PATHS_libre := -F../DVTFrameworks/build -F../Xcode3Core/build/release
+FRAMEWORK_PATHS_apple := -F/Applications/Xcode.app/Contents/SharedFrameworks \
+			 -F/Applications/Xcode.app/Contents/Frameworks
+FRAMEWORK_PATHS = $(FRAMEWORK_PATHS_$(FRAMEWORKS))
+
+FRAMEWORK_INCLUDES := -I../DVTFrameworks/include \
+		      -I../DVTFrameworks/src/DVTFoundation/include \
+		      -I../Xcode3Core/Headers
+
+FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../DVTFrameworks/build \
+			 -Wl,-rpath,@loader_path/../../Xcode3Core/build/release
+FRAMEWORK_RPATH_apple := -Wl,-rpath,/Applications/Xcode.app/Contents/SharedFrameworks \
+			 -Wl,-rpath,/Applications/Xcode.app/Contents/Frameworks
+FRAMEWORK_RPATH_0 :=
+FRAMEWORK_RPATH_1 := $(FRAMEWORK_RPATH_$(FRAMEWORKS))
+FRAMEWORK_RPATH = $(FRAMEWORK_RPATH_$(USE_FRAMEWORKS))
+
+FRAMEWORK_LIBS_0 :=
+FRAMEWORK_LIBS_1 := -framework DVTFoundation -framework Xcode3Core
+FRAMEWORK_LIBS = $(FRAMEWORK_LIBS_$(USE_FRAMEWORKS))
+
+LOADER_OBJC_LINK_0 :=
+LOADER_OBJC_LINK_1 := -fobjc-arc
+LOADER_OBJC_LINK = $(LOADER_OBJC_LINK_$(USE_FRAMEWORKS))
+
+LOADER_CC_0 := $(CC)
+LOADER_CC_1 := $(CC) -x objective-c
+
+FRAMEWORK_SEARCH_0 :=
+FRAMEWORK_SEARCH_1 := $(FRAMEWORK_PATHS)
+FRAMEWORK_SEARCH = $(FRAMEWORK_SEARCH_$(USE_FRAMEWORKS))
+
+LOADER_FRAMEWORK_CFLAGS_1 := -DUSE_FRAMEWORKS=1 -fobjc-arc \
+			     $(FRAMEWORK_INCLUDES) $(FRAMEWORK_PATHS)
+
 CFLAGS := $(OPT) -std=c11 -D_DARWIN_C_SOURCE -isysroot "$(SDK)" -Wall -Wextra \
 	  -Wno-unused-parameter -I src/common -I src/xcodebuild
 
@@ -82,7 +125,7 @@ XCODEBUILD_RPATH := -Wl,-rpath,@loader_path -Wl,-rpath,@executable_path/../../..
 # the same NSString-typed entry points.  Its version is pinned to 1.0.0 for the
 # same reason: Apple's install name carries compatibility/current version 1.0.0
 # and consumers check it.
-LOADER_LFLAGS := $(LFLAGS) -framework Foundation
+LOADER_LFLAGS := $(LFLAGS) -framework Foundation $(FRAMEWORK_SEARCH) $(FRAMEWORK_LIBS) $(FRAMEWORK_RPATH)
 LOADER_VERSION := -compatibility_version 1.0.0 -current_version 1.0.0
 
 XCODEBUILD := $(BUILD_DIR)/xcodebuild
@@ -109,7 +152,10 @@ XCINDEXTEST_OBJS := $(OBJDIR)/xcindex-test.o $(OBJDIR)/project.o \
 # DVTSystemPrerequisites -- so linking it here would make the tool refuse to
 # start whenever the loader was not installed alongside it.
 LOADER := $(BUILD_DIR)/libxcodebuildLoader.dylib
-LOADER_OBJS := $(OBJDIR)/xcodebuildLoader.o
+
+LOADER_OBJ_0 := $(OBJDIR)/xcodebuildLoader.o
+LOADER_OBJ_1 := $(OBJDIR)/xcodebuildLoader_frameworks.o
+LOADER_OBJS := $(LOADER_OBJ_$(USE_FRAMEWORKS))
 
 # Every object below is reached: the six xcodebuild/ files are the tool
 # itself, and the four common/ files are the SDK/toolchain locator, the
@@ -136,12 +182,16 @@ $(XCINDEXTEST): $(XCINDEXTEST_OBJS)
 
 $(LOADER): $(LOADER_OBJS)
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) -dynamiclib -install_name @rpath/Frameworks/libxcodebuildLoader.dylib \
+	$(CC) $(CFLAGS) $(LOADER_OBJC_LINK) -dynamiclib -install_name @rpath/Frameworks/libxcodebuildLoader.dylib \
 	  $(LOADER_VERSION) -o $@ $(LOADER_OBJS) $(LOADER_LFLAGS)
 
 $(OBJDIR)/xcodebuildLoader.o: src/loader/xcodebuildLoader.c src/loader/xcodebuildLoader.h
 	@mkdir -p $(OBJDIR)
-	$(CC) $(CFLAGS) -I src/loader -c -o $@ src/loader/xcodebuildLoader.c
+	$(LOADER_CC_0) $(CFLAGS) -DUSE_FRAMEWORKS=0 -I src/loader -c -o $@ src/loader/xcodebuildLoader.c
+
+$(OBJDIR)/xcodebuildLoader_frameworks.o: src/loader/xcodebuildLoader.c src/loader/xcodebuildLoader.h
+	@mkdir -p $(OBJDIR)
+	$(LOADER_CC_1) $(CFLAGS) -I src/loader $(LOADER_FRAMEWORK_CFLAGS_1) -c -o $@ src/loader/xcodebuildLoader.c
 
 $(OBJDIR)/xcodebuild.o: src/xcodebuild/xcodebuild.c src/xcodebuild/xcodebuild.h \
                        src/common/cfplist.h src/common/devpath.h src/common/xcpath.h
