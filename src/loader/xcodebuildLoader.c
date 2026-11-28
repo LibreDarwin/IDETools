@@ -10,12 +10,12 @@
  * every one of our dylibs to its _asan twin.  See docs/IDETools.md for the
  * reverse-engineered behaviour this reproduces.
  *
- * Apple reaches for DVTFoundation and Xcode3Core here.  Neither exists in this
- * tree, so their roles are filled in locally: environment access is getenv and
- * setenv, the Mach-O scan that finds the runtime is ours, defaults are read
- * through CFPreferences, and the tool dispatch stays in the executable's own
- * main().  The observable contract -- variable names, log messages and decision
- * order -- is preserved.
+ * Apple reaches for DVTFoundation and Xcode3Core here.  The default build fills
+ * those roles in locally: environment access is getenv and setenv, the Mach-O
+ * scan that finds the runtime is ours, defaults are read through CFPreferences,
+ * and the tool dispatch stays in the executable's own main().  USE_FRAMEWORKS=1
+ * switches those calls to the real framework APIs instead.  The observable
+ * contract -- variable names, log messages and decision order -- is preserved.
  *
  * This is C rather than Objective-C to match the rest of the tree, and because
  * MacOSX.Internal.sdk declares @c NSString with none of its methods, so every
@@ -41,6 +41,10 @@
 #if USE_FRAMEWORKS
 #import <Foundation/Foundation.h>
 #import "DVTEnvironmentSnapshot.h"
+#import "DVTFoundationClassAdditions.h"
+#import "DVTLogAspect.h"
+#import "DVTMachO.h"
+#import "DVTTimeline.h"
 #endif
 
 #define LOADER_ASAN_SUFFIX       "_asan"
@@ -48,8 +52,17 @@
 #define LOADER_INSERT_ENV        "DYLD_INSERT_LIBRARIES"
 #define LOADER_RUNTIME_LEAF      "libclang_rt.asan_osx_dynamic.dylib"
 
+#if USE_FRAMEWORKS
+#define LOADER_LOG(fmt, ...) do { \
+        @autoreleasepool { \
+                DVTLogAspect *aspect = [DVTLogAspect logAspectWithName:@"xcodebuild"]; \
+                [aspect _logAtLogLevel:3 withFormat:@fmt, ##__VA_ARGS__]; \
+        } \
+} while (0)
+#else
 #define LOADER_LOG(fmt, ...) \
         fprintf(stderr, "xcodebuild: " fmt "\n", ##__VA_ARGS__)
+#endif
 
 static int loader_argc;
 static char * const *loader_argv;
@@ -165,6 +178,12 @@ env_set_value(const char *name, const char *value)
 static Boolean
 defaults_bool(const char *name)
 {
+#if USE_FRAMEWORKS
+        @autoreleasepool {
+                NSString *key = [NSString stringWithUTF8String:name];
+                return [[NSUserDefaults standardUserDefaults] boolForKey:key] ? true : false;
+        }
+#else
         CFStringRef key = CFStringCreateWithCString(kCFAllocatorDefault, name,
                                                     kCFStringEncodingUTF8);
         CFTypeRef value;
@@ -183,6 +202,7 @@ defaults_bool(const char *name)
         CFRelease(key);
 
         return result;
+#endif
 }
 
 /**
@@ -454,6 +474,27 @@ fail:
 static int
 asan_runtime_path(const char *executablePath, char *out, size_t size)
 {
+#if USE_FRAMEWORKS
+        @autoreleasepool {
+                NSString *path = [NSString stringWithUTF8String:executablePath];
+                NSArray<NSString *> *rpaths =
+                    DVTMachORPathsForExecutable(path, -1, NULL);
+                NSString *leaf = @LOADER_RUNTIME_LEAF;
+                for (NSString *rpath in rpaths) {
+                        NSString *candidate = [rpath stringByAppendingPathComponent:leaf];
+                        char candidatePath[PATH_MAX];
+                        if (!CFStringGetCString((__bridge CFStringRef)candidate,
+                                    candidatePath, sizeof(candidatePath),
+                                    kCFStringEncodingUTF8) ||
+                            access(candidatePath, F_OK) != 0)
+                                continue;
+                        if (!CFStringGetCString((__bridge CFStringRef)candidate,
+                                    out, size, kCFStringEncodingUTF8))
+                                continue;
+                        return 0;
+                }
+        }
+#endif
         char developerDir[PATH_MAX];
         char named[PATH_MAX];
         char clangRoot[PATH_MAX];
@@ -668,14 +709,39 @@ XcodeBuildMain(Boolean allowASanRelaunch, CFStringRef commandName,
                     kCFStringEncodingUTF8))
                 strcpy(name, "xcodebuild");
 
+#if USE_FRAMEWORKS
+        @autoreleasepool {
+                NSMutableArray<NSString *> *args =
+                    [NSMutableArray arrayWithCapacity:(NSUInteger)loader_argc];
+                for (int i = 0; i < loader_argc; i++)
+                        [args addObject:[NSString stringWithUTF8String:loader_argv[i]]];
+                NSString *joined = [args dvt_stringByConcatenatingAsCommandLineArguments];
+                DVTTimelineBeginSubactivity(@"%@ starts [args: %@]",
+                    [NSString stringWithUTF8String:name], joined);
+                DVTSetupWeakPropertyKVOAssertions();
+
+                NSString *clear = DVTEnvironmentSnapshotString(
+                    @"XcodebuildClearEnvironmentVariables");
+                if (clear != nil) {
+                        DVTRemoveEnvironmentVariable(
+                            @"XcodebuildClearEnvironmentVariables");
+                        for (NSString *key in [clear componentsSeparatedByString:@","])
+                                DVTRemoveEnvironmentVariable(key);
+                }
+
+                DVTTimelineEndSubactivity(@"%@ exits [status: %i]",
+                    [NSString stringWithUTF8String:name], 0);
+        }
+#else
         LOADER_LOG("%s starts [args: %s]", name, "");
         LOADER_LOG("%s exits [status: %i]", name, 0);
+#endif
 
         /*
          * Apple hands off to [Xcode3CommandLineBuildTool
-         * sharedCommandLineBuildTool] here.  We have no Xcode3Core, and our
-         * tool's own main() already performs the build, so there is nothing to
-         * dispatch to; report success and let the caller own the exit status.
+         * sharedCommandLineBuildTool] here.  Our tool's own main() performs the
+         * build, so there is nothing to dispatch to yet; report success and let
+         * the caller own the exit status.
          */
         (void)bundleID;
         (void)logAspectName;

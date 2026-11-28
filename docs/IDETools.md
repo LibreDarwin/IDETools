@@ -89,11 +89,13 @@ builds it as Objective-C against the same DVT/Xcode3 APIs, with
 `Xcode3Core` builds and `FRAMEWORKS=apple` resolving to Apple's frameworks.
 With the same flag, `xcodebuild` links `DVTSystemPrerequisites` so its first-launch
 class references come from a framework too. The loader's environment snapshot
-and mutation calls come from DVTFoundation; the remaining Apple-only entry
-points still use the C substitutes until their implementations move into the
-sibling repos. `make framework-swap` builds all three variants in separate
-directories and checks that `-version`, `-showsdks` and `-showBuildSettings`
-stay identical across the swap.
+and mutation calls, user defaults, Mach-O rpaths, timeline subactivities and
+log aspect all come from DVTFoundation; it also honours
+`XcodebuildClearEnvironmentVariables` and runs the weak-property KVO assertions
+there. The tool dispatch still stays in the executable's own `main()`, because
+`Xcode3CommandLineBuildTool` is not yet driving a build. `make framework-swap`
+builds all three variants in separate directories and checks that `-version`,
+`-showsdks` and `-showBuildSettings` stay identical across the swap.
 
 ```sh
 otool -D    /Applications/Xcode.app/Contents/Frameworks/libxcodebuildLoader.dylib
