@@ -91,7 +91,9 @@ With the same flag, `xcodebuild` links `DVTSystemPrerequisites` so its first-lau
 class references come from a framework too. The loader's environment snapshot
 and mutation calls come from DVTFoundation; the remaining Apple-only entry
 points still use the C substitutes until their implementations move into the
-sibling repos.
+sibling repos. `make framework-swap` builds all three variants in separate
+directories and checks that `-version`, `-showsdks` and `-showBuildSettings`
+stay identical across the swap.
 
 ```sh
 otool -D    /Applications/Xcode.app/Contents/Frameworks/libxcodebuildLoader.dylib

@@ -285,6 +285,9 @@ install: all
 test: all
 	@TOOL=$(XCODEBUILD) IDETOOLS_FRAMEWORKS=$(FRAMEWORKS) sh tests/run.sh
 
+framework-swap:
+	@sh tools/framework-swap.sh
+
 # The parity tests are the opposite: they diff the reimplementation against
 # Apple's own xcindex-test, so they need Xcode, and they are not part of
 # `test`.  They are byte-for-byte, with only timings normalised away.
@@ -300,4 +303,4 @@ forindex-parity: all
 clean:
 	rm -rf build
 
-.PHONY: all install clean test parity
+.PHONY: all install clean test framework-swap parity
