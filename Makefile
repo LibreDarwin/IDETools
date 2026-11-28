@@ -79,8 +79,8 @@ FRAMEWORK_INCLUDES := -I../DVTFrameworks/include \
 		      -I../DVTFrameworks/src/DVTFoundation/include \
 		      -I../Xcode3Core/Headers
 
-FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../DVTFrameworks/build \
-			 -Wl,-rpath,@loader_path/../../Xcode3Core/build/release
+FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../../DVTFrameworks/build \
+			 -Wl,-rpath,@loader_path/../../../Xcode3Core/build/release
 FRAMEWORK_RPATH_apple := -Wl,-rpath,/Applications/Xcode.app/Contents/SharedFrameworks \
 			 -Wl,-rpath,/Applications/Xcode.app/Contents/Frameworks
 FRAMEWORK_RPATH_0 :=
@@ -102,10 +102,9 @@ FRAMEWORK_SEARCH_0 :=
 FRAMEWORK_SEARCH_1 := $(FRAMEWORK_PATHS)
 FRAMEWORK_SEARCH = $(FRAMEWORK_SEARCH_$(USE_FRAMEWORKS))
 
-LOADER_FRAMEWORK_CFLAGS_1 := -DUSE_FRAMEWORKS=1 -fobjc-arc \
-			     $(FRAMEWORK_INCLUDES) $(FRAMEWORK_PATHS)
+LOADER_FRAMEWORK_CFLAGS_1 := -fobjc-arc $(FRAMEWORK_INCLUDES) $(FRAMEWORK_PATHS)
 
-CFLAGS := $(OPT) -std=c11 -D_DARWIN_C_SOURCE -isysroot "$(SDK)" -Wall -Wextra \
+CFLAGS := $(OPT) -std=c11 -DUSE_FRAMEWORKS=$(USE_FRAMEWORKS) -D_DARWIN_C_SOURCE -isysroot "$(SDK)" -Wall -Wextra \
 	  -Wno-unused-parameter -I src/common -I src/xcodebuild
 
 # The plist, settings and SDK code all talk to CoreFoundation; nothing else is
@@ -120,6 +119,20 @@ LFLAGS := -framework CoreFoundation
 # comes first so the in-tree build finds the loader as a sibling, and the
 # ../../../Frameworks entry covers a staged Contents/Developer/usr/bin layout.
 XCODEBUILD_RPATH := -Wl,-rpath,@loader_path -Wl,-rpath,@executable_path/../../../Frameworks
+
+XCODEBUILD_FRAMEWORK_LIBS_0 :=
+XCODEBUILD_FRAMEWORK_LIBS_1 := -framework DVTSystemPrerequisites
+XCODEBUILD_FRAMEWORK_LIBS = $(XCODEBUILD_FRAMEWORK_LIBS_$(USE_FRAMEWORKS))
+
+XCODEBUILD_FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../../DVTFrameworks/build
+XCODEBUILD_FRAMEWORK_RPATH_apple := -Wl,-rpath,/Applications/Xcode.app/Contents/SharedFrameworks
+XCODEBUILD_FRAMEWORK_RPATH_0 :=
+XCODEBUILD_FRAMEWORK_RPATH_1 := $(XCODEBUILD_FRAMEWORK_RPATH_$(FRAMEWORKS))
+XCODEBUILD_FRAMEWORK_RPATH = $(XCODEBUILD_FRAMEWORK_RPATH_$(USE_FRAMEWORKS))
+
+XCODEBUILD_OBJC_LINK_0 :=
+XCODEBUILD_OBJC_LINK_1 := -fobjc-arc -framework Foundation
+XCODEBUILD_OBJC_LINK = $(XCODEBUILD_OBJC_LINK_$(USE_FRAMEWORKS))
 
 # The loader additionally links Foundation, matching Apple's, which declares
 # the same NSString-typed entry points.  Its version is pinned to 1.0.0 for the
@@ -168,13 +181,19 @@ XCODEBUILD_OBJS := $(OBJDIR)/xcodebuild.o $(OBJDIR)/build.o $(OBJDIR)/project.o 
 COMMON_OBJS     := $(OBJDIR)/cfplist.o $(OBJDIR)/devpath.o $(OBJDIR)/sdkpath.o \
 		   $(OBJDIR)/xcpath.o
 
-XCODEBUILD_ALL_OBJS := $(XCODEBUILD_OBJS) $(COMMON_OBJS)
+SYSTEMPREREQ_OBJ_0 :=
+SYSTEMPREREQ_OBJ_1 := $(OBJDIR)/systemPrerequisites.o
+SYSTEMPREREQ_OBJ = $(SYSTEMPREREQ_OBJ_$(USE_FRAMEWORKS))
+
+XCODEBUILD_ALL_OBJS := $(XCODEBUILD_OBJS) $(COMMON_OBJS) $(SYSTEMPREREQ_OBJ)
 
 all: $(XCODEBUILD) $(LOADER) $(XCINDEXTEST)
 
 $(XCODEBUILD): $(XCODEBUILD_ALL_OBJS)
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) -o $@ $(XCODEBUILD_ALL_OBJS) $(LFLAGS) $(XCODEBUILD_RPATH)
+	$(CC) $(CFLAGS) $(XCODEBUILD_OBJC_LINK) -o $@ $(XCODEBUILD_ALL_OBJS) \
+	  $(LFLAGS) $(FRAMEWORK_SEARCH) $(XCODEBUILD_FRAMEWORK_LIBS) \
+	  $(XCODEBUILD_RPATH) $(XCODEBUILD_FRAMEWORK_RPATH)
 
 $(XCINDEXTEST): $(XCINDEXTEST_OBJS)
 	@mkdir -p $(BUILD_DIR)
@@ -187,16 +206,23 @@ $(LOADER): $(LOADER_OBJS)
 
 $(OBJDIR)/xcodebuildLoader.o: src/loader/xcodebuildLoader.c src/loader/xcodebuildLoader.h
 	@mkdir -p $(OBJDIR)
-	$(LOADER_CC_0) $(CFLAGS) -DUSE_FRAMEWORKS=0 -I src/loader -c -o $@ src/loader/xcodebuildLoader.c
+	$(LOADER_CC_0) $(CFLAGS) -I src/loader -c -o $@ src/loader/xcodebuildLoader.c
 
 $(OBJDIR)/xcodebuildLoader_frameworks.o: src/loader/xcodebuildLoader.c src/loader/xcodebuildLoader.h
 	@mkdir -p $(OBJDIR)
 	$(LOADER_CC_1) $(CFLAGS) -I src/loader $(LOADER_FRAMEWORK_CFLAGS_1) -c -o $@ src/loader/xcodebuildLoader.c
 
 $(OBJDIR)/xcodebuild.o: src/xcodebuild/xcodebuild.c src/xcodebuild/xcodebuild.h \
-                       src/common/cfplist.h src/common/devpath.h src/common/xcpath.h
+                        src/common/cfplist.h src/common/devpath.h src/common/xcpath.h
 	@mkdir -p $(OBJDIR)
 	$(CC) $(CFLAGS) -c -o $@ src/xcodebuild/xcodebuild.c
+
+$(OBJDIR)/systemPrerequisites.o: src/xcodebuild/systemPrerequisites.m
+	@mkdir -p $(OBJDIR)
+	$(CC) -x objective-c $(CFLAGS) -fobjc-arc \
+	  -I../DVTFrameworks/src/DVTSystemPrerequisites/include $(FRAMEWORK_PATHS) \
+	  -c -o $@ src/xcodebuild/systemPrerequisites.m
+
 
 $(OBJDIR)/build.o: src/xcodebuild/build.c src/xcodebuild/xcodebuild.h \
                    src/xcodebuild/project.h src/common/xcpath.h
@@ -257,7 +283,7 @@ install: all
 # they need no Xcode.  TOOL is passed rather than assumed because the tool's
 # path follows CONFIG.
 test: all
-	@TOOL=$(XCODEBUILD) sh tests/run.sh
+	@TOOL=$(XCODEBUILD) IDETOOLS_FRAMEWORKS=$(FRAMEWORKS) sh tests/run.sh
 
 # The parity tests are the opposite: they diff the reimplementation against
 # Apple's own xcindex-test, so they need Xcode, and they are not part of

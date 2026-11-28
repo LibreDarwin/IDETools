@@ -54,6 +54,10 @@
 #include "ini.h"
 #include "project.h"
 
+#if USE_FRAMEWORKS
+extern void IDEToolsSystemPrerequisitesTouch(void);
+#endif
+
 #define XCRUN_DEFAULT_CFG "/usr/local/etc/xcrun.ini"
 
 static const char *progname = "xcodebuild";
@@ -2646,6 +2650,9 @@ static void print_cmdline_settings(const xcodebuild_opts *opts, const char *devp
 
 int main(int argc, char **argv)
 {
+#if USE_FRAMEWORKS
+	IDEToolsSystemPrerequisitesTouch();
+#endif
 	xcodebuild_opts *opts = parse_args(argc, argv);
 	if (opts == NULL)
 		return 1;

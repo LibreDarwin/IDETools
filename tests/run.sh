@@ -639,6 +639,14 @@ is "the reported developer directory has a usr/bin in it" \
 stage="$scratch/StagedDeveloper"
 mkdir -p "$stage/usr/bin"
 cp "$TOOL" "$stage/usr/bin/xcodebuild"
+# A framework-linked tool carries @loader_path first, so place the sibling
+# framework beside the copy the same way an installed Developer directory does.
+if [ "${IDETOOLS_FRAMEWORKS:-libre}" = libre ] && \
+   [ -d "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" ]; then
+	cp -R "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" \
+	    "$ROOT/../DVTFrameworks/build/DVTFoundation.framework" \
+	    "$stage/usr/bin/"
+fi
 # Compared physically: the answer comes back through realpath, and a scratch
 # directory under /var/folders is a symlink to /private/var/folders.
 stage_physical=$(cd "$stage" && pwd -P)
