@@ -643,10 +643,14 @@ cp "$TOOL" "$stage/usr/bin/xcodebuild"
 # framework beside the copy the same way an installed Developer directory does.
 if [ "${IDETOOLS_FRAMEWORKS:-libre}" = libre ] && \
    [ -d "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" ] && \
-   [ -d "$ROOT/../PackageKit/build/release/PackageKit.framework" ]; then
+   [ -d "$ROOT/../PackageKit/build/release/PackageKit.framework" ] && \
+   [ -d "$ROOT/../Xcode3Core/build/release/Xcode3Core.framework" ]; then
+	tooldir=$(dirname "$TOOL")
+	cp "$tooldir/libxcodebuildLoader.dylib" "$stage/usr/bin/"
 	cp -R "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" \
 	    "$ROOT/../DVTFrameworks/build/DVTFoundation.framework" \
 	    "$ROOT/../PackageKit/build/release/PackageKit.framework" \
+	    "$ROOT/../Xcode3Core/build/release/Xcode3Core.framework" \
 	    "$stage/usr/bin/"
 fi
 # Compared physically: the answer comes back through realpath, and a scratch

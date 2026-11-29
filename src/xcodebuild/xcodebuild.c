@@ -2406,6 +2406,7 @@ static xcodebuild_opts *parse_args(int argc, char **argv)
  * that has not been installed next to its dylib must still build, so a failure
  * to open it is silent unless the caller asked for verbose output.
  */
+#if !USE_FRAMEWORKS
 static void
 loader_preflight(int argc, char **argv, int verbose)
 {
@@ -2433,7 +2434,7 @@ loader_preflight(int argc, char **argv, int verbose)
 	 */
 	set_invocation = (xcode_build_set_invocation_fn)dlsym(handle,
 	    "XcodeBuildSetInvocation");
-	entry = (xcode_build_main_fn)dlsym(handle, "XcodeBuildMain");
+	entry = (xcode_build_main_fn)dlsym(handle, "XcodeBuildMainLegacy");
 	if (set_invocation == NULL || entry == NULL) {
 		if (verbose)
 			fprintf(stderr, "xcodebuild: note: %s lacks the expected "
@@ -2450,6 +2451,7 @@ loader_preflight(int argc, char **argv, int verbose)
 	entry(true, name, bundleID, name, NULL);
 	CFRelease(name);
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Main dispatch                                                       */
@@ -2648,7 +2650,7 @@ static void print_cmdline_settings(const xcodebuild_opts *opts, const char *devp
 	free(list);
 }
 
-int main(int argc, char **argv)
+int xcodebuild_run(int argc, char **argv)
 {
 #if USE_FRAMEWORKS
 	IDEToolsSystemPrerequisitesTouch();
@@ -2751,7 +2753,9 @@ int main(int argc, char **argv)
 	 * invocation has nothing to instrument, so those paths above return first.
 	 * On a relaunch this call does not return: the process image is replaced.
 	 */
+#if !USE_FRAMEWORKS
 	loader_preflight(argc, argv, opts->verbose);
+#endif
 
 	settings_table *t = resolve_settings(opts, devpath);
 	if (t == NULL) {
@@ -2784,3 +2788,10 @@ int main(int argc, char **argv)
 	xbuild_opts_free(opts);
 	return r;
 }
+
+#if !USE_FRAMEWORKS || FRAMEWORKS_APPLE
+int main(int argc, char **argv)
+{
+	return xcodebuild_run(argc, argv);
+}
+#endif

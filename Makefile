@@ -70,6 +70,10 @@ STAGED_CONTENTS  = $(DESTDIR)$(CONTENTS_DIR)
 USE_FRAMEWORKS ?= 0
 FRAMEWORKS     ?= libre
 
+FRAMEWORKS_APPLE_apple := 1
+FRAMEWORKS_APPLE_libre := 0
+FRAMEWORKS_APPLE = $(FRAMEWORKS_APPLE_$(FRAMEWORKS))
+
 FRAMEWORK_PATHS_libre := -F../DVTFrameworks/build -F../Xcode3Core/build/release
 FRAMEWORK_PATHS_apple := -F/Applications/Xcode.app/Contents/SharedFrameworks \
 			 -F/Applications/Xcode.app/Contents/Frameworks
@@ -104,7 +108,7 @@ FRAMEWORK_SEARCH = $(FRAMEWORK_SEARCH_$(USE_FRAMEWORKS))
 
 LOADER_FRAMEWORK_CFLAGS_1 := -fobjc-arc $(FRAMEWORK_INCLUDES) $(FRAMEWORK_PATHS)
 
-CFLAGS := $(OPT) -std=c11 -DUSE_FRAMEWORKS=$(USE_FRAMEWORKS) -D_DARWIN_C_SOURCE -isysroot "$(SDK)" -Wall -Wextra \
+CFLAGS := $(OPT) -std=c11 -DUSE_FRAMEWORKS=$(USE_FRAMEWORKS) -DFRAMEWORKS_APPLE=$(FRAMEWORKS_APPLE) -D_DARWIN_C_SOURCE -isysroot "$(SDK)" -Wall -Wextra \
 	  -Wno-unused-parameter -I src/common -I src/xcodebuild
 
 # The plist, settings and SDK code all talk to CoreFoundation; nothing else is
@@ -121,11 +125,13 @@ LFLAGS := -framework CoreFoundation
 XCODEBUILD_RPATH := -Wl,-rpath,@loader_path -Wl,-rpath,@executable_path/../../../Frameworks
 
 XCODEBUILD_FRAMEWORK_LIBS_0 :=
-XCODEBUILD_FRAMEWORK_LIBS_1 := -framework DVTSystemPrerequisites
+XCODEBUILD_FRAMEWORK_LIBS_1 := -framework DVTSystemPrerequisites -framework Xcode3Core
 XCODEBUILD_FRAMEWORK_LIBS = $(XCODEBUILD_FRAMEWORK_LIBS_$(USE_FRAMEWORKS))
 
-XCODEBUILD_FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../../DVTFrameworks/build
-XCODEBUILD_FRAMEWORK_RPATH_apple := -Wl,-rpath,/Applications/Xcode.app/Contents/SharedFrameworks
+XCODEBUILD_FRAMEWORK_RPATH_libre := -Wl,-rpath,@loader_path/../../../DVTFrameworks/build \
+			 -Wl,-rpath,@loader_path/../../../Xcode3Core/build/release
+XCODEBUILD_FRAMEWORK_RPATH_apple := -Wl,-rpath,/Applications/Xcode.app/Contents/SharedFrameworks \
+			 -Wl,-rpath,/Applications/Xcode.app/Contents/Frameworks
 XCODEBUILD_FRAMEWORK_RPATH_0 :=
 XCODEBUILD_FRAMEWORK_RPATH_1 := $(XCODEBUILD_FRAMEWORK_RPATH_$(FRAMEWORKS))
 XCODEBUILD_FRAMEWORK_RPATH = $(XCODEBUILD_FRAMEWORK_RPATH_$(USE_FRAMEWORKS))
@@ -138,7 +144,7 @@ XCODEBUILD_OBJC_LINK = $(XCODEBUILD_OBJC_LINK_$(USE_FRAMEWORKS))
 # the same NSString-typed entry points.  Its version is pinned to 1.0.0 for the
 # same reason: Apple's install name carries compatibility/current version 1.0.0
 # and consumers check it.
-LOADER_LFLAGS := $(LFLAGS) -framework Foundation $(FRAMEWORK_SEARCH) $(FRAMEWORK_LIBS) $(FRAMEWORK_RPATH)
+LOADER_LFLAGS := $(LFLAGS) -framework Foundation $(FRAMEWORK_SEARCH) $(FRAMEWORK_LIBS) $(FRAMEWORK_RPATH) -Wl,-rpath,@loader_path
 LOADER_VERSION := -compatibility_version 1.0.0 -current_version 1.0.0
 
 XCODEBUILD := $(BUILD_DIR)/xcodebuild
@@ -185,7 +191,14 @@ SYSTEMPREREQ_OBJ_0 :=
 SYSTEMPREREQ_OBJ_1 := $(OBJDIR)/systemPrerequisites.o
 SYSTEMPREREQ_OBJ = $(SYSTEMPREREQ_OBJ_$(USE_FRAMEWORKS))
 
-XCODEBUILD_ALL_OBJS := $(XCODEBUILD_OBJS) $(COMMON_OBJS) $(SYSTEMPREREQ_OBJ)
+XCODEBUILD_MAIN_OBJ_0 :=
+XCODEBUILD_MAIN_OBJ_1_apple :=
+XCODEBUILD_MAIN_OBJ_1_libre := $(OBJDIR)/xcodebuildMain.o
+XCODEBUILD_MAIN_OBJ_1 = $(XCODEBUILD_MAIN_OBJ_1_$(FRAMEWORKS))
+XCODEBUILD_MAIN_OBJ = $(XCODEBUILD_MAIN_OBJ_$(USE_FRAMEWORKS))
+
+XCODEBUILD_ALL_OBJS := $(XCODEBUILD_OBJS) $(COMMON_OBJS) $(SYSTEMPREREQ_OBJ) \
+		       $(XCODEBUILD_MAIN_OBJ)
 
 all: $(XCODEBUILD) $(LOADER) $(XCINDEXTEST)
 
@@ -223,6 +236,10 @@ $(OBJDIR)/systemPrerequisites.o: src/xcodebuild/systemPrerequisites.m
 	  -I../DVTFrameworks/src/DVTSystemPrerequisites/include $(FRAMEWORK_PATHS) \
 	  -c -o $@ src/xcodebuild/systemPrerequisites.m
 
+$(OBJDIR)/xcodebuildMain.o: src/xcodebuild/xcodebuildMain.m src/loader/xcodebuildLoader.h
+	@mkdir -p $(OBJDIR)
+	$(CC) -x objective-c $(CFLAGS) -fobjc-arc $(FRAMEWORK_INCLUDES) \
+	  $(FRAMEWORK_PATHS) -I src/loader -c -o $@ src/xcodebuild/xcodebuildMain.m
 
 $(OBJDIR)/build.o: src/xcodebuild/build.c src/xcodebuild/xcodebuild.h \
                    src/xcodebuild/project.h src/common/xcpath.h

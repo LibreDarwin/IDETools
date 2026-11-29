@@ -45,6 +45,7 @@
 #import "DVTLogAspect.h"
 #import "DVTMachO.h"
 #import "DVTTimeline.h"
+#import <Xcode3Core/Xcode3CommandLineBuildTool.h>
 #endif
 
 #define LOADER_ASAN_SUFFIX       "_asan"
@@ -114,6 +115,114 @@ env_set(const char *name)
         return true;
 #endif
 }
+
+#if USE_FRAMEWORKS
+static const char *basename_of(const char *path);
+
+static NSString *
+loader_tool_name(NSArray<NSString *> *arguments)
+{
+        NSString *first = arguments.count > 0 ? [arguments objectAtIndex:0] : nil;
+
+        if (first == nil)
+                return @"xcodebuild";
+        return [NSString stringWithUTF8String:basename_of([first UTF8String])]
+            ?: @"xcodebuild";
+}
+
+static void
+loader_emit_trace(NSFileHandle *standardError)
+{
+        NSData *trace = DVTTimelineGetTraceData();
+
+        if (trace == nil)
+                return;
+        NSString *header = @"timeline trace info (for internal diagnostic purposes; "
+                            "if you don't know what this is, please ignore it):\n";
+        [standardError writeData:[header dataUsingEncoding:NSUTF8StringEncoding]];
+        [standardError writeData:trace];
+        [standardError writeData:[@"\n" dataUsingEncoding:NSUTF8StringEncoding]];
+}
+#endif
+
+long
+XcodeBuildMain(Boolean allowASanRelaunch, CFArrayRef arguments,
+               CFTypeRef standardInput, CFTypeRef standardOutput,
+               CFTypeRef standardError)
+{
+#if USE_FRAMEWORKS
+        @autoreleasepool {
+                NSArray<NSString *> *allArguments = (__bridge NSArray *)arguments;
+                NSMutableArray<NSString *> *args =
+                    [NSMutableArray arrayWithCapacity:allArguments.count];
+                for (NSUInteger i = 1; i < allArguments.count; i++)
+                        [args addObject:[allArguments objectAtIndex:i]];
+                NSArray *processArguments = [NSProcessInfo processInfo].arguments;
+                NSString *executable = processArguments.count > 0
+                    ? [processArguments objectAtIndex:0] : @"xcodebuild";
+                NSString *toolName = loader_tool_name(processArguments);
+                NSString *joined = [args dvt_stringByConcatenatingAsCommandLineArguments];
+                NSMutableArray<NSString *> *argv =
+                    [NSMutableArray arrayWithCapacity:allArguments.count + 1];
+                [argv addObject:executable];
+                [argv addObjectsFromArray:allArguments];
+                int argc = (int)argv.count;
+                char **cargv = calloc((size_t)argc + 1, sizeof(char *));
+                if (cargv != NULL) {
+                        for (int i = 0; i < argc; i++) {
+                                cargv[i] = strdup([argv[i] UTF8String] ?: "");
+                                if (cargv[i] == NULL)
+                                        break;
+                        }
+                        XcodeBuildSetInvocation(argc, cargv);
+                }
+
+                if (allowASanRelaunch)
+                        LoadAddressSanitizerLibrariesIfPresentAndRelaunch(false,
+                            (__bridge CFStringRef)toolName);
+
+                DVTTimelineBeginSubactivity(@"%@ starts [args: %@]", toolName, joined);
+                DVTSetupWeakPropertyKVOAssertions();
+
+                NSString *clear = DVTEnvironmentSnapshotString(
+                    @"XcodebuildClearEnvironmentVariables");
+                if (clear != nil) {
+                        DVTRemoveEnvironmentVariable(
+                            @"XcodebuildClearEnvironmentVariables");
+                        for (NSString *key in [clear componentsSeparatedByString:@","])
+                                DVTRemoveEnvironmentVariable(key);
+                }
+
+                Xcode3CommandLineBuildTool *tool =
+                    [Xcode3CommandLineBuildTool sharedCommandLineBuildTool];
+                tool.name = toolName;
+                tool.arguments = args;
+                tool.environment = DVTEnvironmentSnapshot();
+                tool.standardInput = (__bridge NSFileHandle *)standardInput;
+                tool.standardOutput = (__bridge NSFileHandle *)standardOutput;
+                tool.standardError = (__bridge NSFileHandle *)standardError;
+                long status = (long)[tool run];
+
+                DVTTimelineEndSubactivity(@"%@ exits [status: %ld]", toolName, status);
+                loader_emit_trace((__bridge NSFileHandle *)standardError);
+
+                if (cargv != NULL) {
+                        for (int i = 0; i < argc && cargv[i] != NULL; i++)
+                                free(cargv[i]);
+                        free(cargv);
+                }
+                return status;
+        }
+#else
+        (void)allowASanRelaunch;
+        (void)arguments;
+        (void)standardInput;
+        (void)standardOutput;
+        (void)standardError;
+        return 0;
+#endif
+}
+
 
 /**
  * @func env_string -- copy an environment variable into a caller's buffer
@@ -695,9 +804,9 @@ LoadAddressSanitizerLibrariesIfPresentAndRelaunch(Boolean force,
 }
 
 Boolean
-XcodeBuildMain(Boolean allowASanRelaunch, CFStringRef commandName,
-               CFStringRef bundleID, CFStringRef logAspectName,
-               CFStringRef timelineTraceFormat)
+XcodeBuildMainLegacy(Boolean allowASanRelaunch, CFStringRef commandName,
+                     CFStringRef bundleID, CFStringRef logAspectName,
+                     CFStringRef timelineTraceFormat)
 {
         char name[256];
 

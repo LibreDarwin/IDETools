@@ -52,22 +52,42 @@ void XcodeBuildSetInvocation(int argc, char * const *argv);
 void LoadAddressSanitizerLibrariesIfPresentAndRelaunch(Boolean force,
                                                        CFStringRef commandName);
 
+typedef long (*XcodeBuildMainFunction)(Boolean allowASanRelaunch,
+    CFArrayRef arguments, CFTypeRef standardInput, CFTypeRef standardOutput,
+    CFTypeRef standardError);
+
+typedef Boolean (*XcodeBuildMainLegacyFunction)(Boolean allowASanRelaunch,
+    CFStringRef commandName, CFStringRef bundleID, CFStringRef logAspectName,
+    CFStringRef timelineTraceFormat);
+
 /**
  * @func XcodeBuildMain
+ * @arg allowASanRelaunch - whether the relaunch is permitted for this tool
+ * @arg arguments - the tool's argument vector, starting with argv[0]
+ * @arg standardInput - standard input file handle
+ * @arg standardOutput - standard output file handle
+ * @arg standardError - standard error file handle
+ * @return the tool's exit status
+ *
+ * Apple's loader entry point.  It configures the shared
+ * Xcode3CommandLineBuildTool from the passed invocation and runs it.
+ */
+long XcodeBuildMain(Boolean allowASanRelaunch, CFArrayRef arguments,
+    CFTypeRef standardInput, CFTypeRef standardOutput, CFTypeRef standardError);
+
+/**
+ * @func XcodeBuildMainLegacy
  * @arg allowASanRelaunch - whether the relaunch is permitted for this tool
  * @arg commandName - basename of the tool, e.g. @c xcodebuild
  * @arg bundleID - bundle identifier, used to key the environment snapshot
  * @arg logAspectName - name of the log aspect to report under
  * @arg timelineTraceFormat - format string for the timeline subactivity
- * @return true when the tool ran to completion
+ * @return true when the launch setup completed
  *
- * Common entry point for IDETools command line tools: offers the
- * AddressSanitizer relaunch and records the default build settings.  Apple's
- * version goes on to drive @c Xcode3CommandLineBuildTool; see
- * @c xcodebuildLoader.c for what replaces that here.
+ * Compatibility entry point for the plain C build.
  */
-Boolean XcodeBuildMain(Boolean allowASanRelaunch, CFStringRef commandName,
-                       CFStringRef bundleID, CFStringRef logAspectName,
-                       CFStringRef timelineTraceFormat);
+Boolean XcodeBuildMainLegacy(Boolean allowASanRelaunch,
+    CFStringRef commandName, CFStringRef bundleID, CFStringRef logAspectName,
+    CFStringRef timelineTraceFormat);
 
 #endif /* _XCODE_TOOLS_XCODEBUILDLOADER_H_ */
