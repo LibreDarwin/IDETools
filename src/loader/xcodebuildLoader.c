@@ -711,13 +711,14 @@ XcodeBuildMain(Boolean allowASanRelaunch, CFStringRef commandName,
 
 #if USE_FRAMEWORKS
         @autoreleasepool {
+                NSString *toolName = [NSString stringWithUTF8String:
+                                          basename_of(loader_argv[0])];
                 NSMutableArray<NSString *> *args =
                     [NSMutableArray arrayWithCapacity:(NSUInteger)loader_argc];
-                for (int i = 0; i < loader_argc; i++)
+                for (int i = 1; i < loader_argc; i++)
                         [args addObject:[NSString stringWithUTF8String:loader_argv[i]]];
                 NSString *joined = [args dvt_stringByConcatenatingAsCommandLineArguments];
-                DVTTimelineBeginSubactivity(@"%@ starts [args: %@]",
-                    [NSString stringWithUTF8String:name], joined);
+                DVTTimelineBeginSubactivity(@"%@ starts [args: %@]", toolName, joined);
                 DVTSetupWeakPropertyKVOAssertions();
 
                 NSString *clear = DVTEnvironmentSnapshotString(
@@ -729,8 +730,14 @@ XcodeBuildMain(Boolean allowASanRelaunch, CFStringRef commandName,
                                 DVTRemoveEnvironmentVariable(key);
                 }
 
-                DVTTimelineEndSubactivity(@"%@ exits [status: %i]",
-                    [NSString stringWithUTF8String:name], 0);
+                DVTTimelineEndSubactivity(@"%@ exits [status: %i]", toolName, 0);
+                NSData *trace = DVTTimelineGetTraceData();
+                if (trace != nil) {
+                        fputs("timeline trace info (for internal diagnostic purposes; "
+                              "if you don't know what this is, please ignore it):\n", stderr);
+                        fwrite([trace bytes], 1, [trace length], stderr);
+                        fputc('\n', stderr);
+                }
         }
 #else
         LOADER_LOG("%s starts [args: %s]", name, "");
