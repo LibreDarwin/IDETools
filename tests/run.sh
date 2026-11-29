@@ -642,9 +642,11 @@ cp "$TOOL" "$stage/usr/bin/xcodebuild"
 # A framework-linked tool carries @loader_path first, so place the sibling
 # framework beside the copy the same way an installed Developer directory does.
 if [ "${IDETOOLS_FRAMEWORKS:-libre}" = libre ] && \
-   [ -d "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" ]; then
+   [ -d "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" ] && \
+   [ -d "$ROOT/../PackageKit/build/release/PackageKit.framework" ]; then
 	cp -R "$ROOT/../DVTFrameworks/build/DVTSystemPrerequisites.framework" \
 	    "$ROOT/../DVTFrameworks/build/DVTFoundation.framework" \
+	    "$ROOT/../PackageKit/build/release/PackageKit.framework" \
 	    "$stage/usr/bin/"
 fi
 # Compared physically: the answer comes back through realpath, and a scratch
