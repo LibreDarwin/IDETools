@@ -124,10 +124,7 @@ loader_tool_name(NSArray<NSString *> *arguments)
 {
         NSString *first = arguments.count > 0 ? [arguments objectAtIndex:0] : nil;
 
-        if (first == nil)
-                return @"xcodebuild";
-        return [NSString stringWithUTF8String:basename_of([first UTF8String])]
-            ?: @"xcodebuild";
+        return first.lastPathComponent ?: @"xcodebuild";
 }
 
 static void
@@ -157,20 +154,16 @@ XcodeBuildMain(Boolean allowASanRelaunch, CFArrayRef arguments,
                     [NSMutableArray arrayWithCapacity:allArguments.count];
                 for (NSUInteger i = 1; i < allArguments.count; i++)
                         [args addObject:[allArguments objectAtIndex:i]];
-                NSArray *processArguments = [NSProcessInfo processInfo].arguments;
-                NSString *executable = processArguments.count > 0
-                    ? [processArguments objectAtIndex:0] : @"xcodebuild";
-                NSString *toolName = loader_tool_name(processArguments);
-                NSString *joined = [args dvt_stringByConcatenatingAsCommandLineArguments];
-                NSMutableArray<NSString *> *argv =
-                    [NSMutableArray arrayWithCapacity:allArguments.count + 1];
-                [argv addObject:executable];
-                [argv addObjectsFromArray:allArguments];
-                int argc = (int)argv.count;
+                NSString *toolName = loader_tool_name(allArguments);
+                NSString *joined =
+                    [allArguments dvt_stringByConcatenatingAsCommandLineArguments];
+                int argc = (int)allArguments.count;
                 char **cargv = calloc((size_t)argc + 1, sizeof(char *));
                 if (cargv != NULL) {
                         for (int i = 0; i < argc; i++) {
-                                cargv[i] = strdup([argv[i] UTF8String] ?: "");
+                                cargv[i] =
+                                    strdup([[allArguments objectAtIndex:(NSUInteger)i]
+                                               UTF8String] ?: "");
                                 if (cargv[i] == NULL)
                                         break;
                         }
@@ -182,6 +175,10 @@ XcodeBuildMain(Boolean allowASanRelaunch, CFArrayRef arguments,
                             (__bridge CFStringRef)toolName);
 
                 DVTTimelineBeginSubactivity(@"%@ starts [args: %@]", toolName, joined);
+                [[NSUserDefaults standardUserDefaults] registerDefaults:@{
+                        @"PBXBuildDebugLevel" : @2,
+                        @"_CFForceASCIICompatibility" : @YES,
+                }];
                 DVTSetupWeakPropertyKVOAssertions();
 
                 NSString *clear = DVTEnvironmentSnapshotString(
